@@ -1,0 +1,27 @@
+{
+  "name": "@vitormnm/node-red-dashboard-2-authenticator",
+  "version": "1.0.1",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "express": "4.22.3",
+    "ldapts": "^9.3.6",
+    "openid-client": "^6.9.1"
+  },
+  "peerDependencies": {
+    "@flowfuse/node-red-dashboard": "1.39.0"
+  },
+  "node-red": {
+    "nodes": {
+      "ui-authenticator": "ui-authenticator.js"
+    },
+    "plugins": {
+      "dashboard-login-provenance": "provenance.js"
+    }
+  },
+  "devDependencies": {
+    "node-red": "^5.0.10"
+  }
+}

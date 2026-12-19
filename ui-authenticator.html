@@ -1,0 +1,716 @@
+<style>
+.ff-login-panel { display: grid; align-content: start; gap: 16px; margin-top: 16px; padding-bottom: 8px; min-width: 0; }
+.ff-login-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ff-login-panel .red-ui-tabs, .ff-login-panel h3, .ff-login-panel p { margin: 0; }
+.ff-login-panel > section { min-width: 0; }
+.ff-login-panel > section > h3 { margin-bottom: 12px; }
+.ff-login-panel .form-row > select { width: 70%; }
+#ff-login-config-editor .ff-login-user-list { list-style: none; margin: 0; padding: 0; }
+.ff-login-user-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--red-ui-secondary-border-color, #ccc); overflow-wrap: anywhere; }
+.ff-login-user-list li strong { display: block; }
+.ff-login-catalog { display: grid; gap: 16px; }
+.ff-login-panel [role="status"]:empty { display: none; }
+.ff-login-panel [hidden] { display: none; }
+.ff-login-panel [data-error="true"] { color: var(--red-ui-text-color-error, #bb3434); }
+.ff-login-accordion { border: 1px solid var(--red-ui-secondary-border-color, #ddd); border-radius: 4px; margin: 8px 0; }
+.ff-login-accordion > summary { padding: 12px; cursor: pointer; font-weight: bold; }
+.ff-login-accordion > div { padding: 4px 12px 12px; }
+.ff-auth-help details { margin: 8px 0; border: 1px solid var(--red-ui-secondary-border-color, #ddd); border-radius: 4px; }
+.ff-auth-help details > summary { cursor: pointer; padding: 14px; font-weight: bold; background: var(--red-ui-secondary-background, #f7f7f7); }
+.ff-auth-help details > div { padding: 4px 14px 12px; }
+.ff-auth-help summary i { margin-right: 7px; }
+</style>
+<script type="text/javascript">
+(function () {
+    const multiType = names => ({ value: 'membership', multiple: true,
+        options: names.map(value => ({ value, label: value })) })
+    const membershipValues = input => input.typedInput('value').split(',').filter(Boolean)
+
+    function updateMembership(input, names, selected = membershipValues(input)) {
+        input.typedInput('types', [multiType([...new Set([...names, ...selected])])])
+        input.typedInput('value', selected.join(','))
+    }
+
+    RED.nodes.registerType('ui-authenticator-config', {
+        category: 'config',
+        paletteLabel: 'ui-authenticator-config',
+        defaults: {
+            name: { value: '' },
+            dashboard: { value: '', type: 'ui-base', required: true },
+            ldapUrl: { value: '' }, ldapBaseDN: { value: '' }, ldapDomain: { value: '' }, ldapCA: { value: '' },
+            keycloakEnabled: { value: false }, keycloakIssuer: { value: '' }, keycloakClientId: { value: '' }, keycloakOrigin: { value: '' }
+        },
+        credentials: { keycloakSecret: { type: 'password' } },
+        label: function () {
+            return this.name || RED.nodes.node(this.dashboard)?.name || 'ui-authenticator-config'
+        },
+        oneditprepare: function () {
+            const selected = $('#node-config-input-dashboard')
+            const dashboard = () => selected.val()
+            buildConfigEditor($('#ff-login-config-editor'), this.id, this.dashboard, dashboard, this)
+        }
+    })
+    const authenticatorEditor = {
+        category: RED._('@flowfuse/node-red-dashboard/ui-base:ui-base.label.category'),
+        color: '#b5d9ef',
+        icon: 'font-awesome/fa-lock',
+        paletteLabel: 'authenticator',
+        defaults: { name: { value: '' }, loginConfig: { value: '', type: 'ui-authenticator-config', required: true },
+            mode: { value: 'list', required: true }, outputs: { value: 1 },
+            allowedGroups: { value: '' }, allowedRoles: { value: '' } },
+        inputs: 1,
+        outputs: 1,
+        outputLabels: function (index) { return this.mode === 'validator' ? ['validated', 'denied'][index] : 'result' },
+        label: function () { return this.name || 'authenticator' },
+        oneditprepare: function () {
+            validatorEditor.oneditprepare.call(this)
+            const updateMode = () => {
+                const validating = $('#node-input-mode').val() === 'validator'
+                $('#ff-auth-validator-options').toggle(validating)
+                $('#node-input-outputs').val(validating ? 2 : 1)
+            }
+            $('#node-input-mode').on('change', updateMode)
+            updateMode()
+        },
+        oneditsave: function () { validatorEditor.oneditsave.call(this) }
+    }
+    RED.nodes.registerType('ui-authenticator', authenticatorEditor)
+    RED.nodes.registerType('dashboard-authenticator', { ...authenticatorEditor, category: 'deprecated' })
+    RED.nodes.registerType('dashboard-login', {
+        category: 'deprecated',
+        color: '#b5d9ef', icon: 'font-awesome/fa-lock',
+        defaults: { name: { value: '' }, loginConfig: { value: '', type: 'ui-authenticator-config', required: true } },
+        inputs: 1, outputs: 1,
+        label: function () { return this.name || 'authenticator (legacy)' }
+    })
+
+    const validatorEditor = {
+        category: 'deprecated',
+        color: '#b5d9ef',
+        icon: 'font-awesome/fa-shield',
+        paletteLabel: 'Permission Validator',
+        defaults: {
+            name: { value: '' },
+            loginConfig: { value: '', type: 'ui-authenticator-config', required: true },
+            allowedGroups: { value: '' },
+            allowedRoles: { value: '' }
+        },
+        inputs: 1,
+        outputs: 2,
+        outputLabels: ['validated', 'denied'],
+        label: function () { return this.name || 'Permission Validator' },
+        oneditprepare: function () {
+            const config = $('#node-input-loginConfig')
+            const fields = [
+                { key: 'allowedGroups', picker: '#ff-validator-groups-picker', saved: '#node-input-allowedGroups', hint: '#ff-validator-groups-hint', catalog: 'groups' },
+                { key: 'allowedRoles', picker: '#ff-validator-roles-picker', saved: '#node-input-allowedRoles', hint: '#ff-validator-roles-hint', catalog: 'roles' }
+            ]
+            fields.forEach(field => {
+                const input = $(field.picker)
+                const selected = (this[field.key] || '').split(',').filter(Boolean)
+                input.val(selected.join(',')).typedInput({ types: [multiType(selected)] })
+                input.typedInput('width', '70%')
+                input.on('change', () => $(field.saved).val(input.typedInput('value')))
+            })
+            let sequence = 0
+            function loadCatalog() {
+                const request = ++sequence
+                const id = config.val()
+                fields.forEach(field => $(field.picker).typedInput('disable'))
+                fields.forEach(field => $(field.hint).text('Deploy the login configuration to load its roles and groups.'))
+                if (!id || id === '_ADD_') return
+                $.getJSON('dashboard-login/api/' + encodeURIComponent(id)).done(data => {
+                    if (request !== sequence) return
+                    fields.forEach(field => {
+                        const input = $(field.picker)
+                        updateMembership(input, data.catalog[field.catalog])
+                        input.typedInput('enable')
+                        $(field.hint).text('A user must have at least one selected ' + field.catalog.slice(0, -1) + '. A blank selection adds no restriction.')
+                    })
+                })
+            }
+            config.on('change', loadCatalog)
+            loadCatalog()
+        },
+        oneditsave: function () {
+            for (const field of [
+                { key: 'allowedGroups', picker: '#ff-validator-groups-picker', saved: '#node-input-allowedGroups', hint: '#ff-validator-groups-hint' },
+                { key: 'allowedRoles', picker: '#ff-validator-roles-picker', saved: '#node-input-allowedRoles', hint: '#ff-validator-roles-hint' }
+            ]) {
+                const input = $(field.picker)
+                $(field.hint).trigger('mousedown')
+                this[field.key] = input.typedInput('value')
+                $(field.saved).val(this[field.key])
+            }
+        }
+    }
+    RED.nodes.registerType('dashboard-login-validate', validatorEditor)
+
+    function buildConfigEditor(container, id, deployedDashboard, selectedDashboard, config) {
+        const content = $('<div class="ff-login-panel">').appendTo(container)
+        $('<ul id="ff-login-editor-tabs" aria-label="Dashboard 2.0 Login">').appendTo(content)
+        const status = $('<p role="status">').appendTo(content)
+        const catalogPanel = $('<section id="ff-login-catalog">').appendTo(content)
+        const usersAccordion = $('<details class="ff-login-accordion" open>').appendTo(catalogPanel)
+        $('<summary>').text('Users').appendTo(usersAccordion)
+        const usersPanel = $('<div id="ff-login-users">').appendTo(usersAccordion)
+        const userPanel = $('<section id="ff-login-register" hidden>').appendTo(content)
+        const rulePanel = $('<section id="ff-login-rules" hidden>').appendTo(content)
+        const configPanel = $('<section id="ff-login-config" hidden>').appendTo(content)
+        const loginLink = $('<a target="_blank" rel="noopener" hidden>Open Dashboard login ↗</a>').appendTo(content)
+
+        function field(parent, key, label, icon, input) {
+            // Configuration-editor controls use the native Node-RED id convention.
+            const id = 'node-config-input-' + key
+            const row = $('<div class="form-row">').appendTo(parent)
+            const caption = $('<label>').attr('for', id).appendTo(row)
+            $('<i class="fa" aria-hidden="true">').addClass('fa-' + icon).appendTo(caption)
+            $('<span>').text(' ' + label).appendTo(caption)
+            return input.attr('id', id).appendTo(row)
+        }
+
+        function membership(parent, key, label, icon) {
+            const input = field(parent, key, label, icon, $('<input type="text">'))
+            input.typedInput({ types: [multiType([])] })
+            input.typedInput('width', '70%')
+            return input
+        }
+
+        const button = label => $('<button type="button" class="red-ui-button">').text(label)
+        const primary = label => $('<button type="button" class="red-ui-button primary">').text(label)
+        const option = (value, label) => $('<option>').val(value).text(label)
+        const panels = [userPanel, catalogPanel, rulePanel, configPanel]
+        let tabs
+
+        $('<h3>').text('Active Directory').appendTo(configPanel)
+        for (const [key, label, placeholder] of [
+            ['ldapUrl', 'LDAP URL', 'ldap://ad.example.com:389'],
+            ['ldapBaseDN', 'Base DN', 'DC=example,DC=com'],
+            ['ldapDomain', 'AD domain', 'example.com'],
+            ['ldapCA', 'CA file', 'Optional PEM certificate path']
+        ]) field(configPanel, key, label, 'server', $('<input type="text">').attr('placeholder', placeholder)).val(config[key] || '')
+        $('<div class="form-tips">').text('Use ldap:// for LDAP or ldaps:// for TLS. LDAP sends the password without encryption. Save and deploy changes to apply them.').appendTo(configPanel)
+        $('<h3>').text('Keycloak').appendTo(configPanel)
+        const keycloakEnabled = field(configPanel, 'keycloakEnabled', 'Use Keycloak', 'sign-in', $('<input type="checkbox">'))
+            .prop('checked', config.keycloakEnabled === true)
+        const keycloakFields = $('<div>').appendTo(configPanel)
+        for (const [key, label, placeholder] of [
+            ['keycloakIssuer', 'Realm URL', 'https://keycloak.example.com/realms/myrealm'],
+            ['keycloakClientId', 'Client ID', 'dashboard'],
+            ['keycloakOrigin', 'Public origin', 'https://nodered.example.com']
+        ]) field(keycloakFields, key, label, 'server', $('<input type="text">').attr('placeholder', placeholder)).val(config[key] || '')
+        field(keycloakFields, 'keycloakSecret', 'Client secret', 'key', $('<input type="password" autocomplete="new-password" placeholder="Optional for public clients">'))
+            .val(config.credentials?.keycloakSecret || (config.credentials?.has_keycloakSecret ? '__PWRD__' : ''))
+        $('<div class="form-tips">').text('Keycloak replaces local and AD sign-in for this Dashboard. Register <public origin><Dashboard path>/_login/callback as the redirect URI, and <public origin><Dashboard path>/_login as the post-logout redirect URI.').appendTo(keycloakFields)
+        keycloakEnabled.on('change', () => keycloakFields.toggle(keycloakEnabled.prop('checked'))).trigger('change')
+
+        $('<h3>').text('Export / Import').appendTo(usersPanel)
+        const transferActions = $('<div class="form-row ff-login-actions">').appendTo(usersPanel)
+        const importInput = $('<input type="file" accept=".json,application/json">')
+        button('Export JSON').appendTo(transferActions).on('click', () => {
+            if (pending || selectedDashboard() !== deployedDashboard) return
+            pending = true
+            setStatus('Exporting…')
+            $.ajax({ url: endpoint, method: 'POST', contentType: 'application/json',
+                dataType: 'json', data: JSON.stringify({ action: 'export-config' }) })
+                .done(data => {
+                    if (selectedDashboard() !== deployedDashboard) return
+                    const payload = JSON.stringify({ users: data.users, catalog: data.catalog, rules: data.rules }, null, 2) + '\n'
+                    const blob = new Blob([payload], { type: 'application/json' })
+                    const url = URL.createObjectURL(blob)
+                    const link = document.createElement('a')
+                    link.href = url
+                    link.download = 'ui-authenticator-config.json'
+                    link.click()
+                    URL.revokeObjectURL(url)
+                    setStatus('Configuration exported.')
+                })
+                .fail(xhr => {
+                    if (selectedDashboard() === deployedDashboard) setStatus(xhr.responseJSON?.error || 'Could not export configuration.', true)
+                })
+                .always(() => { pending = false })
+        })
+        button('Import JSON').appendTo(transferActions).on('click', () => importInput.trigger('click'))
+        importInput.on('change', async () => {
+            const file = importInput[0].files?.[0]
+            importInput.val('')
+            if (!file) return
+            try {
+                const parsed = JSON.parse(await file.text())
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || (!parsed.users && !parsed.rules && !parsed.catalog)) {
+                    return setStatus('Select a JSON file containing users, rules or catalog.', true)
+                }
+                save({ action: 'import-config', users: parsed.users, catalog: parsed.catalog, rules: parsed.rules }, 'Configuration imported.')
+            } catch {
+                setStatus('Invalid JSON file.', true)
+            }
+        })
+        $('<h3>').text('Registered users').appendTo(usersPanel)
+        const listActions = $('<div class="form-row ff-login-actions">').appendTo(usersPanel)
+        button('New user').appendTo(listActions).on('click', () => showUserForm())
+        button('Refresh').appendTo(listActions).on('click', load)
+        const search = field(usersPanel, 'search', 'Search', 'search', $('<input type="text" placeholder="Name, role or group">'))
+        const userList = $('<ul class="ff-login-user-list" aria-label="Registered users">').appendTo(usersPanel)
+        const empty = $('<p>').appendTo(usersPanel)
+
+        const userTitle = $('<h3>').appendTo(userPanel)
+        const userForm = $('<div class="ff-login-fields">').appendTo(userPanel)
+        const username = field(userForm, 'username', 'Username', 'user',
+            $('<input type="text" maxlength="64" autocomplete="off" placeholder="e.g. operator1">')
+                .attr('title', 'Use letters, digits, dots, hyphens or underscores.'))
+        const password = field(userForm, 'password', 'Password', 'key',
+            $('<input type="password" maxlength="256" autocomplete="new-password" aria-describedby="ff-login-password-hint">'))
+        const passwordHint = $('<div class="form-tips" id="ff-login-password-hint">').appendTo(userForm)
+        const adAccount = field(userForm, 'isAD', 'AD user', 'sitemap', $('<input type="checkbox">'))
+        adAccount.on('change', () => {
+            const enabled = adAccount.prop('checked')
+            password.val('').prop('disabled', enabled).removeClass('input-error')
+            passwordHint.text(enabled ? 'The password is verified by Active Directory.' : 'Use at least 10 characters; leave blank to keep an existing local password.')
+        })
+        const roles = membership(userForm, 'roles', 'Roles', 'id-badge')
+        const groups = membership(userForm, 'groups', 'User groups', 'users')
+        const userActions = $('<div class="form-row ff-login-actions">').appendTo(userForm)
+        const saveUser = primary('Create user').appendTo(userActions)
+        button('Back to users').appendTo(userActions).on('click', showUsers)
+
+        const catalogLists = $('<div class="ff-login-catalog">').appendTo(catalogPanel)
+        function catalogSection(kind, title, singular) {
+            const accordion = $('<details class="ff-login-accordion">').appendTo(catalogLists)
+            $('<summary>').text(title).appendTo(accordion)
+            const section = $('<div class="ff-login-fields">').appendTo(accordion)
+            const name = field(section, kind + '-name', singular + ' name', 'tag', $('<input type="text" maxlength="64" autocomplete="off">'))
+                .on('input', () => name.removeClass('input-error'))
+            const actions = $('<div class="form-row">').appendTo(section)
+            primary('Add ' + singular.toLowerCase()).appendTo(actions).on('click', () => {
+                const value = name.val().trim()
+                if (!value) {
+                    name.addClass('input-error').trigger('focus')
+                    return setStatus(singular + ' name is required.', true)
+                }
+                name.removeClass('input-error')
+                save({ action: 'add-catalog-entry', kind, name: value }, singular + ' added.', () => name.val(''))
+            })
+            const list = $('<ul class="ff-login-user-list">').appendTo(section)
+            return names => {
+                list.empty()
+                if (!names.length) $('<li>').text('None registered').appendTo(list)
+                for (const name of names) {
+                    const row = $('<li>').appendTo(list)
+                    $('<strong>').text(name).appendTo(row)
+                    button('Delete').attr('aria-label', 'Delete ' + singular.toLowerCase() + ' ' + name).appendTo(row).on('click', () => {
+                        if (window.confirm('Delete ' + singular.toLowerCase() + ' ' + name + '? Its assignments from users and permissions will also be removed.')) {
+                            save({ action: 'delete-catalog-entry', kind, name }, singular + ' deleted.')
+                        }
+                    })
+                }
+            }
+        }
+        const renderRoles = catalogSection('roles', 'Roles', 'Role')
+        const renderGroups = catalogSection('groups', 'User groups', 'Group')
+
+        $('<h3>').text('Dashboard permissions').appendTo(rulePanel)
+        const ruleForm = $('<div class="ff-login-fields">').appendTo(rulePanel)
+        const selectedPage = field(ruleForm, 'page', 'Page', 'file-o', $('<select aria-label="Dashboard page">'))
+        const membershipFields = [roles, groups]
+
+        const modes = {
+            public: 'Public', authenticated: 'Signed-in users',
+            restricted: 'By membership', deny: 'Blocked', inherit: 'Inherit from page'
+        }
+        const emptyState = { users: [], rules: [], targets: [], catalog: { roles: [], groups: [] } }
+        let state = emptyState
+        let editedUser = null
+        let editedUserIsAD = false
+        let pending = false
+        const endpoint = 'dashboard-login/api/' + encodeURIComponent(id)
+        let currentRequest = 0
+        function permissionEditor(scope, title) {
+            const section = $('<section>').appendTo(ruleForm)
+            $('<h4>').text(title).appendTo(section)
+            const group = scope === 'group'
+                ? field(section, 'permission-group', 'Dashboard group', 'object-group', $('<select>')) : null
+            const fields = $('<div hidden>').appendTo(section)
+            const mode = field(fields, scope + '-mode', 'Access mode', 'lock', $('<select>'))
+            const visibility = scope === 'group' ? field(fields, 'group-visibility', 'Without access', 'eye', $('<select>')
+                .append(option('hidden', 'Hide group'), option('title-only', 'Show group title only'))) : null
+            const criteria = $('<div hidden>').appendTo(fields)
+            const roleInput = membership(criteria, scope + '-roles', 'Roles', 'id-badge')
+            const groupInput = membership(criteria, scope + '-groups', 'User groups', 'users')
+            membershipFields.push(roleInput, groupInput)
+            $('<div class="form-tips">').text('An empty selection adds no restriction for that field.').appendTo(criteria)
+            const actions = $('<div class="form-row ff-login-actions">').appendTo(fields)
+            const saveButton = primary('Save permission').appendTo(actions)
+            const resetButton = button('Restore default').appendTo(actions)
+            const target = () => state.targets.find(entry => entry.scope === scope &&
+                entry.id === (group ? group.val() : selectedPage.val()))
+
+            function render() {
+                const entry = target()
+                fields.prop('hidden', !entry)
+                if (!entry) return
+                const rule = state.rules.find(rule => rule.scope === scope && rule.name === entry.name)
+                mode.empty()
+                for (const [value, label] of Object.entries(modes)) {
+                    if (value !== 'inherit' || scope === 'group') mode.append(option(value, label))
+                }
+                mode.val(rule?.mode || (group ? 'inherit' : 'authenticated'))
+                visibility?.val(rule?.visibility || 'hidden')
+                roleInput.typedInput('value', (rule?.roles || []).join(','))
+                groupInput.typedInput('value', (rule?.groups || []).join(','))
+                resetButton.prop('disabled', !rule)
+                criteria.prop('hidden', mode.val() !== 'restricted')
+            }
+            mode.on('change', () => criteria.prop('hidden', mode.val() !== 'restricted'))
+            group?.on('change', render)
+            saveButton.on('click', () => {
+                const entry = target()
+                if (!entry) return
+                const command = { action: 'set-rule', scope, mode: mode.val(),
+                    name: entry.name, ...(group ? { visibility: visibility.val() } : {}) }
+                if (command.mode === 'restricted') {
+                    Object.assign(command, { roles: membershipValues(roleInput), groups: membershipValues(groupInput) })
+                }
+                save(command, 'Permission saved.')
+            })
+            resetButton.on('click', () => {
+                const entry = target()
+                if (entry) save({ action: 'delete-rule', scope, name: entry.name }, 'Default permission restored.')
+            })
+            return { group, roleInput, groupInput, render }
+        }
+
+        const pagePermission = permissionEditor('page', 'Page access')
+        const groupPermission = permissionEditor('group', 'Dashboard group visibility')
+
+        function setStatus(message = '', error = false) {
+            status.text(message).attr('data-error', String(error))
+        }
+
+        function showPanel(targetPanel) {
+            for (const panel of panels) panel.prop('hidden', panel.attr('id') !== targetPanel.attr('id'))
+            if (targetPanel !== userPanel) password.val('')
+        }
+
+        function showUsers() {
+            tabs.activateTab(catalogPanel.attr('id'))
+            usersAccordion.prop('open', true)
+            showPanel(catalogPanel)
+        }
+
+        function showUserForm(user, select = true) {
+            editedUser = user?.username ?? null
+            editedUserIsAD = user?.isAD === true
+            userTitle.text(user ? 'Edit user' : 'Create user')
+            username.val(editedUser || '').prop('readOnly', Boolean(user)).removeClass('input-error')
+            password.val('').removeClass('input-error')
+            adAccount.prop('checked', editedUserIsAD).trigger('change')
+            if (!editedUserIsAD) passwordHint.text(user ? 'Leave blank to keep the current password.' : 'Use at least 10 characters.')
+            roles.typedInput('value', (user?.roles || []).join(','))
+            groups.typedInput('value', (user?.groups || []).join(','))
+            saveUser.text(user ? 'Save changes' : 'Create user')
+            if (!select) return
+            showPanel(userPanel)
+            if (user) password.trigger('focus')
+            else username.trigger('focus')
+        }
+
+        function renderUsers() {
+            const query = search.val().trim().toLowerCase()
+            const users = state.users.filter(user => [user.username, ...user.roles, ...user.groups]
+                .some(value => value.toLowerCase().includes(query)))
+                .sort((a, b) => a.username.localeCompare(b.username))
+            userList.empty()
+            empty.text(users.length ? '' : (query ? 'No users match the search.' : 'No registered users.'))
+            for (const user of users) {
+                const row = $('<li>').appendTo(userList)
+                const identity = $('<div>').appendTo(row)
+                $('<strong>').text(user.username).appendTo(identity)
+                $('<p>').text((user.isAD ? 'Active Directory · ' : 'Local · ') + 'Roles: ' + (user.roles.join(', ') || '—') +
+                    ' · Groups: ' + (user.groups.join(', ') || '—')).appendTo(identity)
+                const actions = $('<div class="ff-login-actions">').appendTo(row)
+                button('Edit').attr('aria-label', 'Edit ' + user.username).appendTo(actions).on('click', () => showUserForm(user))
+                button('Delete').attr('aria-label', 'Delete ' + user.username).appendTo(actions).on('click', () => {
+                    if (window.confirm('Delete user ' + user.username + '?')) {
+                        save({ action: 'delete-user', username: user.username }, 'User deleted.')
+                    }
+                })
+            }
+        }
+
+        function showGroups(selection = '') {
+            const page = selectedPage.val()
+            const availableGroups = state.targets.filter(entry => entry.scope === 'group' && entry.parent === page)
+            const selectedGroup = groupPermission.group
+            selectedGroup.empty().append(option('', 'Select a group'))
+            for (const group of availableGroups) selectedGroup.append(option(group.id, group.name || group.id))
+            selectedGroup.val(availableGroups.some(entry => entry.id === selection) ? selection : '')
+            selectedGroup.prop('disabled', availableGroups.length === 0)
+            pagePermission.render()
+            groupPermission.render()
+        }
+
+        function apply(data) {
+            const pageSelection = selectedPage.val()
+            const groupSelection = groupPermission.group.val()
+            state = data
+            renderUsers()
+            renderRoles(data.catalog.roles)
+            renderGroups(data.catalog.groups)
+            for (const [inputs, names] of [[[roles, pagePermission.roleInput, groupPermission.roleInput], data.catalog.roles],
+                [[groups, pagePermission.groupInput, groupPermission.groupInput], data.catalog.groups]]) {
+                for (const input of inputs) updateMembership(input, names, membershipValues(input).filter(value => names.includes(value)))
+            }
+            selectedPage.empty().append(option('', 'Select a page'))
+            const pages = state.targets.filter(entry => entry.scope === 'page')
+            for (const page of pages) {
+                selectedPage.append(option(page.id, page.name || page.path || page.id))
+            }
+            selectedPage.val(pages.some(entry => entry.id === pageSelection) ? pageSelection : '')
+            showGroups(groupSelection)
+        }
+
+        function load() {
+            const request = ++currentRequest
+            loginLink.prop('hidden', true)
+            apply(emptyState)
+            showUserForm(undefined, false)
+            panels.filter(panel => panel !== configPanel).forEach(panel => panel.find('button, input, select').prop('disabled', true))
+            membershipFields.forEach(input => input.typedInput('disable'))
+            if (selectedDashboard() !== deployedDashboard) {
+                return setStatus('Save and deploy the Dashboard selection to manage its users and permissions.')
+            }
+            setStatus('Loading…')
+            $.getJSON(endpoint).done(data => {
+                if (request !== currentRequest) return
+                if (!data.url) return setStatus('The selected Dashboard is not running.', true)
+                panels.filter(panel => panel !== configPanel).forEach(panel => panel.find('button, input, select').prop('disabled', false))
+                membershipFields.forEach(input => input.typedInput('enable'))
+                loginLink.attr('href', data.url + '/_login').prop('hidden', false)
+                apply(data)
+                setStatus()
+            }).fail(xhr => {
+                if (request !== currentRequest) return
+                setStatus(xhr.status === 404 ? 'Deploy this configuration before managing its users and permissions.'
+                    : (xhr.responseJSON?.error || 'Could not load this configuration.'), xhr.status !== 404)
+            })
+        }
+
+        function save(command, message, onSuccess) {
+            if (pending || selectedDashboard() !== deployedDashboard) return
+            pending = true
+            setStatus('Saving…')
+            $.ajax({ url: endpoint, method: 'POST', contentType: 'application/json',
+                dataType: 'json', data: JSON.stringify(command) })
+                .done(data => {
+                    if (selectedDashboard() !== deployedDashboard) return
+                    apply(data)
+                    onSuccess?.()
+                    setStatus(message)
+                }).fail(xhr => {
+                    if (selectedDashboard() === deployedDashboard) setStatus(xhr.responseJSON?.error || 'Could not save changes.', true)
+                })
+                .always(() => { pending = false })
+        }
+
+        search.on('input', renderUsers)
+        username.on('input', () => username.removeClass('input-error'))
+        password.on('input', () => password.removeClass('input-error'))
+        selectedPage.on('change', () => {
+            selectedPage.removeClass('input-error')
+            showGroups()
+        })
+        saveUser.on('click', () => {
+            const name = username.val().trim()
+            if (!name) {
+                username.addClass('input-error').trigger('focus')
+                return setStatus('Username is required.', true)
+            }
+            if (!/^[A-Za-z0-9_.\-]+$/.test(name)) {
+                username.addClass('input-error').trigger('focus')
+                return setStatus('Use letters, digits, dots, hyphens or underscores.', true)
+            }
+            const pwd = password.val()
+            if (!adAccount.prop('checked') && ((!editedUser && !pwd) || (editedUserIsAD && !pwd) || (pwd && pwd.length < 10))) {
+                password.addClass('input-error').trigger('focus')
+                return setStatus('Password must be at least 10 characters.', true)
+            }
+            save({ action: 'upsert-user', username: name, createOnly: !editedUser, isAD: adAccount.prop('checked'), password: pwd || undefined,
+                roles: membershipValues(roles), groups: membershipValues(groups) },
+                editedUser ? 'User updated.' : 'User created.', () => {
+                    search.val('')
+                    renderUsers()
+                    showUsers()
+                })
+        })
+        tabs = RED.tabs.create({ id: 'ff-login-editor-tabs', onchange: tab => {
+            showPanel($('#' + tab.id))
+        } })
+        tabs.addTab({ id: catalogPanel.attr('id'), label: 'Users, Roles & Groups' })
+        tabs.addTab({ id: rulePanel.attr('id'), label: 'Permissions' })
+        tabs.addTab({ id: configPanel.attr('id'), label: 'Config' })
+        showUserForm(undefined, false)
+        content.find('a[href="#ff-login-register"]').on('click', () => showUserForm())
+        $('#node-config-input-dashboard').on('change', load)
+        load()
+    }
+})()
+</script>
+<script type="text/html" data-template-name="ui-authenticator-config">
+    <div class="form-row">
+        <label for="node-config-input-name"><i class="fa fa-tag" aria-hidden="true"></i> Name</label>
+        <input type="text" id="node-config-input-name" placeholder="Production login">
+    </div>
+    <div class="form-row">
+        <label for="node-config-input-dashboard"><i class="fa fa-dashboard" aria-hidden="true"></i> Dashboard</label>
+        <input type="text" id="node-config-input-dashboard">
+    </div>
+    <div id="ff-login-config-editor"></div>
+</script>
+
+<script type="text/html" data-template-name="ui-authenticator">
+    <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag" aria-hidden="true"></i> Name</label>
+        <input type="text" id="node-input-name" placeholder="Name">
+    </div>
+    <div class="form-row">
+        <label for="node-input-loginConfig"><i class="fa fa-lock" aria-hidden="true"></i> Login config</label>
+        <input type="text" id="node-input-loginConfig">
+    </div>
+    <div class="form-row">
+        <label for="node-input-mode"><i class="fa fa-list" aria-hidden="true"></i> Mode</label>
+        <select id="node-input-mode">
+            <option value="validator">Validator</option>
+            <option value="list">List users and rules</option>
+            <option value="upsert-user">Create or update user</option>
+            <option value="delete-user">Delete user</option>
+            <option value="add-catalog-entry">Add role or user group</option>
+            <option value="delete-catalog-entry">Delete role or user group</option>
+            <option value="set-rule">Set permission</option>
+            <option value="delete-rule">Delete permission</option>
+            <option value="export-config">Export configuration</option>
+            <option value="import-config">Import configuration</option>
+            <option value="get-sessions">Get sessions</option>
+        </select>
+    </div>
+    <input type="hidden" id="node-input-outputs">
+    <div id="ff-auth-validator-options">
+    <div class="form-row">
+        <label for="ff-validator-groups-picker"><i class="fa fa-users" aria-hidden="true"></i> User groups</label>
+        <input type="text" id="ff-validator-groups-picker" aria-describedby="ff-validator-groups-hint">
+        <input type="hidden" id="node-input-allowedGroups">
+    </div>
+    <div class="form-tips" id="ff-validator-groups-hint"></div>
+    <div class="form-row">
+        <label for="ff-validator-roles-picker"><i class="fa fa-id-badge" aria-hidden="true"></i> User roles</label>
+        <input type="text" id="ff-validator-roles-picker" aria-describedby="ff-validator-roles-hint">
+        <input type="hidden" id="node-input-allowedRoles">
+    </div>
+    <div class="form-tips" id="ff-validator-roles-hint"></div>
+    <div class="form-tips">The Dashboard route is resolved from the event provenance. This node only adds optional role and group restrictions.</div>
+    <div class="form-tips">Validated messages include the authenticated identity in <code>msg._client.user</code>. Output 1 is validated; output 2 is denied.</div>
+    </div>
+</script>
+
+<script type="text/html" data-template-name="dashboard-authenticator">
+    <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag" aria-hidden="true"></i> Name</label>
+        <input type="text" id="node-input-name" placeholder="Name">
+    </div>
+    <div class="form-row">
+        <label for="node-input-loginConfig"><i class="fa fa-lock" aria-hidden="true"></i> Login config</label>
+        <input type="text" id="node-input-loginConfig">
+    </div>
+    <div class="form-row">
+        <label for="node-input-mode"><i class="fa fa-list" aria-hidden="true"></i> Mode</label>
+        <select id="node-input-mode">
+            <option value="validator">Validator</option>
+            <option value="list">List users and rules</option>
+            <option value="upsert-user">Create or update user</option>
+            <option value="delete-user">Delete user</option>
+            <option value="add-catalog-entry">Add role or user group</option>
+            <option value="delete-catalog-entry">Delete role or user group</option>
+            <option value="set-rule">Set permission</option>
+            <option value="delete-rule">Delete permission</option>
+            <option value="export-config">Export configuration</option>
+            <option value="import-config">Import configuration</option>
+            <option value="get-sessions">Get sessions</option>
+        </select>
+    </div>
+    <input type="hidden" id="node-input-outputs">
+    <div id="ff-auth-validator-options">
+    <div class="form-row">
+        <label for="ff-validator-groups-picker"><i class="fa fa-users" aria-hidden="true"></i> User groups</label>
+        <input type="text" id="ff-validator-groups-picker" aria-describedby="ff-validator-groups-hint">
+        <input type="hidden" id="node-input-allowedGroups">
+    </div>
+    <div class="form-tips" id="ff-validator-groups-hint"></div>
+    <div class="form-row">
+        <label for="ff-validator-roles-picker"><i class="fa fa-id-badge" aria-hidden="true"></i> User roles</label>
+        <input type="text" id="ff-validator-roles-picker" aria-describedby="ff-validator-roles-hint">
+        <input type="hidden" id="node-input-allowedRoles">
+    </div>
+    <div class="form-tips" id="ff-validator-roles-hint"></div>
+    <div class="form-tips">The Dashboard route is resolved from the event provenance. This node only adds optional role and group restrictions.</div>
+    <div class="form-tips">Validated messages include the authenticated identity in <code>msg._client.user</code>. Output 1 is validated; output 2 is denied.</div>
+    </div>
+</script>
+
+<script type="text/html" data-template-name="dashboard-login">
+    <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag" aria-hidden="true"></i> Name</label>
+        <input type="text" id="node-input-name" placeholder="Name">
+    </div>
+    <div class="form-row">
+        <label for="node-input-loginConfig"><i class="fa fa-lock" aria-hidden="true"></i> Login config</label>
+        <input type="text" id="node-input-loginConfig">
+    </div>
+</script>
+
+<script type="text/html" data-template-name="dashboard-login-validate">
+    <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag" aria-hidden="true"></i> Name</label>
+        <input type="text" id="node-input-name" placeholder="Name">
+    </div>
+    <div class="form-row">
+        <label for="node-input-loginConfig"><i class="fa fa-lock" aria-hidden="true"></i> Login config</label>
+        <input type="text" id="node-input-loginConfig">
+    </div>
+    <div class="form-row">
+        <label for="ff-validator-groups-picker"><i class="fa fa-users" aria-hidden="true"></i> User groups</label>
+        <input type="text" id="ff-validator-groups-picker" aria-describedby="ff-validator-groups-hint">
+        <input type="hidden" id="node-input-allowedGroups">
+    </div>
+    <div class="form-tips" id="ff-validator-groups-hint"></div>
+    <div class="form-row">
+        <label for="ff-validator-roles-picker"><i class="fa fa-id-badge" aria-hidden="true"></i> User roles</label>
+        <input type="text" id="ff-validator-roles-picker" aria-describedby="ff-validator-roles-hint">
+        <input type="hidden" id="node-input-allowedRoles">
+    </div>
+    <div class="form-tips" id="ff-validator-roles-hint"></div>
+    <div class="form-tips">The Dashboard route is resolved from the event provenance. This node only adds optional role and group restrictions.</div>
+</script>
+
+<script type="text/html" data-help-name="ui-authenticator">
+<div class="ff-auth-help">
+<p>Validate Dashboard events and manage accounts, permissions and sessions for one authenticator configuration.</p>
+<details open><summary>Modes Info</summary><div>
+<details><summary><i class="fa fa-shield" aria-hidden="true"></i>Validator Mode</summary><div><p>Connect directly after a Dashboard input. Validates the signed event, active session, Dashboard and available source permissions; optional User groups and User roles add restrictions.</p><p>Output 1 preserves the message and adds <code>msg._client.user</code> with username, roles, groups, socket and Dashboard details. Output 2 returns <code>msg._validation.reason</code> on denial.</p><p>For <code>ui-control</code> and <code>ui-event</code>, enable Include client data. Connection-only events do not identify a source page or widget.</p></div></details>
+<details><summary><i class="fa fa-list" aria-hidden="true"></i>List users and rules Mode</summary><div><p>Send any message to list users, membership catalog and page/group rules in <code>msg.payload</code>. Password hashes are excluded.</p></div></details>
+<details><summary><i class="fa fa-user-plus" aria-hidden="true"></i>Create or update user Mode</summary><div><p>Send user details. Set <code>createOnly</code> to reject an existing username. Local passwords require 10–256 characters; omit password, roles or groups to keep existing values when updating.</p><pre>{ "username": "operator1", "password": "change-me-1234", "roles": ["operator"], "groups": ["maintenance"], "createOnly": true }</pre><p>For an AD account, configure LDAP or LDAPS in the authenticator Config tab, then send the account's sAMAccountName with no password:</p><pre>{ "username": "operator1", "isAD": true, "roles": ["operator"], "groups": [] }</pre><p>AD groups are available in <code>msg._client.user.ad.groups</code>; they do not grant local Dashboard permissions automatically.</p></div></details>
+<details><summary><i class="fa fa-user-times" aria-hidden="true"></i>Delete user Mode</summary><div><pre>{ "username": "operator1" }</pre><p>Deletes the account and ends its sessions.</p></div></details>
+<details><summary><i class="fa fa-plus" aria-hidden="true"></i>Add role or user group Mode</summary><div><pre>{ "kind": "roles", "name": "operator" }</pre><p>Use <code>groups</code> for a user group. Names use letters, digits, underscores, dots or hyphens, up to 64 characters.</p></div></details>
+<details><summary><i class="fa fa-minus" aria-hidden="true"></i>Delete role or user group Mode</summary><div><pre>{ "kind": "groups", "name": "maintenance" }</pre><p>Deletion removes assignments from users and permissions and is blocked while a deployed validator references the name. Removing a restriction can broaden access.</p></div></details>
+<details><summary><i class="fa fa-lock" aria-hidden="true"></i>Set permission Mode</summary><div><p>Use the exact unique Dashboard page or group name.</p><pre>{ "scope": "page", "name": "Production", "mode": "restricted", "roles": ["operator"], "groups": ["maintenance"] }</pre><pre>{ "scope": "group", "name": "Controls", "mode": "authenticated", "visibility": "title-only" }</pre><p>Access modes are <code>public</code>, <code>authenticated</code>, <code>restricted</code>, <code>deny</code> and, for groups, <code>inherit</code>. Group visibility is <code>hidden</code> or <code>title-only</code>. Restrictions in both nonempty lists must match.</p></div></details>
+<details><summary><i class="fa fa-unlock" aria-hidden="true"></i>Delete permission Mode</summary><div><pre>{ "scope": "page", "name": "Production" }</pre><p>Restores the default access rule.</p></div></details>
+<details><summary><i class="fa fa-download" aria-hidden="true"></i>Export configuration Mode</summary><div><p>Returns users, catalog and named rules. The export contains password hashes and salts and must be treated as sensitive.</p></div></details>
+<details><summary><i class="fa fa-upload" aria-hidden="true"></i>Import configuration Mode</summary><div><pre>{ "users": [], "catalog": { "roles": [], "groups": [] }, "rules": [] }</pre><p>Import uses exported password hashes and replaces supplied users, the catalog and rules. Omitted users are preserved; omitted catalog or rules become empty. Named targets must be unique; legacy IDs and page fields are accepted.</p></div></details>
+<details><summary><i class="fa fa-users" aria-hidden="true"></i>Get sessions Mode</summary><div><p>Returns valid sessions for the selected Dashboard, with username, roles, groups, login and expiration timestamps, and a <code>clients</code> array of live connections containing <code>socketId</code>, <code>socketIp</code> and <code>clientId</code>. An empty clients array means no live connection. Passwords and session tokens are excluded.</p></div></details>
+</div></details>
+<p>Administrative modes accept parameters in <code>msg.payload</code> from a trusted flow. The selected mode chooses the operation; results and errors are returned in <code>msg.payload</code>.</p>
+</div>
+</script>
+
+<script type="text/html" data-help-name="dashboard-login-validate">
+    <p>Connect immediately after a Dashboard widget. The first output preserves the message and adds authenticated identity and route details in <code>msg._client.user</code>.</p>
+    <p>The second output carries <code>msg._validation.reason</code> for a denied event.</p>
+</script>

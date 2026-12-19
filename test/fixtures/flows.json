@@ -1,0 +1,271 @@
+[
+  {
+    "id": "29e360b71b280f37",
+    "type": "tab",
+    "label": "Dashboard Login",
+    "disabled": false,
+    "info": ""
+  },
+  {
+    "id": "fc791b134c0d96db",
+    "type": "ui-base",
+    "name": "My Dashboard",
+    "path": "/dashboard",
+    "appIcon": "",
+    "includeClientData": true,
+    "acceptsClientConfig": [
+      "ui-notification",
+      "ui-template",
+      "ui-form",
+      "ui-audio",
+      "ui-markdown",
+      "ui-progress",
+      "ui-gauge",
+      "ui-chart",
+      "ui-table",
+      "ui-text",
+      "ui-switch",
+      "ui-slider",
+      "ui-radio-group",
+      "ui-dropdown",
+      "ui-button-group",
+      "ui-button",
+      "ui-file-input",
+      "ui-number-input",
+      "ui-text-input",
+      "ui-control"
+    ],
+    "showPathInSidebar": false,
+    "headerContent": "page",
+    "navigationStyle": "temporary",
+    "titleBarStyle": "default",
+    "showReconnectNotification": true,
+    "notificationDisplayTime": 1,
+    "showDisconnectNotification": true,
+    "allowInstall": true
+  },
+  {
+    "id": "81188254a75a0155",
+    "type": "ui-theme",
+    "name": "Default Theme",
+    "colors": {
+      "surface": "#ffffff",
+      "primary": "#0094CE",
+      "bgPage": "#eeeeee",
+      "groupBg": "#ffffff",
+      "groupOutline": "#cccccc"
+    },
+    "sizes": {
+      "density": "default",
+      "pagePadding": "12px",
+      "groupGap": "12px",
+      "groupBorderRadius": "4px",
+      "widgetGap": "12px"
+    }
+  },
+  {
+    "id": "c28ac92ff6b2c999",
+    "type": "ui-page",
+    "name": "anonymous_route",
+    "ui": "fc791b134c0d96db",
+    "path": "/anonymous_route",
+    "icon": "home",
+    "layout": "grid",
+    "theme": "81188254a75a0155",
+    "breakpoints": [
+      {
+        "name": "Default",
+        "px": "0",
+        "cols": "3"
+      },
+      {
+        "name": "Tablet",
+        "px": "576",
+        "cols": "6"
+      },
+      {
+        "name": "Small Desktop",
+        "px": "768",
+        "cols": "9"
+      },
+      {
+        "name": "Desktop",
+        "px": "1024",
+        "cols": "12"
+      }
+    ],
+    "order": 3,
+    "className": "",
+    "visible": "true",
+    "disabled": "false"
+  },
+  {
+    "id": "25dbe91d1e077f19",
+    "type": "ui-page",
+    "name": "admin_route",
+    "ui": "fc791b134c0d96db",
+    "path": "/admin_route",
+    "icon": "home",
+    "layout": "grid",
+    "theme": "81188254a75a0155",
+    "breakpoints": [
+      {
+        "name": "Default",
+        "px": "0",
+        "cols": "3"
+      },
+      {
+        "name": "Tablet",
+        "px": "576",
+        "cols": "6"
+      },
+      {
+        "name": "Small Desktop",
+        "px": "768",
+        "cols": "9"
+      },
+      {
+        "name": "Desktop",
+        "px": "1024",
+        "cols": "12"
+      }
+    ],
+    "order": 2,
+    "className": "",
+    "visible": "true",
+    "disabled": "false"
+  },
+  {
+    "id": "d5dca3a7ebb6c644",
+    "type": "ui-page",
+    "name": "user_route",
+    "ui": "fc791b134c0d96db",
+    "path": "/user_route",
+    "icon": "home",
+    "layout": "grid",
+    "theme": "81188254a75a0155",
+    "breakpoints": [
+      {
+        "name": "Default",
+        "px": "0",
+        "cols": "3"
+      },
+      {
+        "name": "Tablet",
+        "px": "576",
+        "cols": "6"
+      },
+      {
+        "name": "Small Desktop",
+        "px": "768",
+        "cols": "9"
+      },
+      {
+        "name": "Desktop",
+        "px": "1024",
+        "cols": "12"
+      }
+    ],
+    "tabs": [],
+    "untabbedGroups": "tabs",
+    "order": 1,
+    "className": "",
+    "visible": "true",
+    "disabled": "false"
+  },
+  {
+    "id": "20cec62065ebad36",
+    "type": "ui-group",
+    "name": "anonymous_route",
+    "page": "c28ac92ff6b2c999",
+    "width": 6,
+    "height": 1,
+    "order": 1,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "1c4a53690396041f",
+    "type": "ui-group",
+    "name": "admin_route",
+    "page": "25dbe91d1e077f19",
+    "width": 6,
+    "height": 1,
+    "order": 2,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "08bf565a9081a101",
+    "type": "ui-group",
+    "name": "user_route",
+    "page": "d5dca3a7ebb6c644",
+    "width": 6,
+    "height": 1,
+    "order": 1,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default",
+    "keepLoaded": false,
+    "tab": ""
+  },
+  {
+    "id": "189967517b6ae404",
+    "type": "ui-group",
+    "name": "Restricted controls",
+    "page": "c28ac92ff6b2c999",
+    "width": 6,
+    "height": 1,
+    "order": 2,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "2ccd427de853b8c0",
+    "type": "ui-authenticator-config",
+    "name": "My Dashboard",
+    "dashboard": "fc791b134c0d96db"
+  },
+  {
+    "id": "b5474e159db4e906",
+    "type": "ui-number-input",
+    "z": "29e360b71b280f37",
+    "group": "189967517b6ae404",
+    "name": "Maintenance control",
+    "label": "Authorized value",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "topic": "",
+    "topicType": "str",
+    "min": 0,
+    "max": 10,
+    "step": 1,
+    "tooltip": "",
+    "passthru": true,
+    "sendOnBlur": true,
+    "sendOnEnter": true,
+    "className": "",
+    "clearable": false,
+    "icon": "",
+    "iconPosition": "left",
+    "iconInnerPosition": "inside",
+    "spinner": "default",
+    "x": 780,
+    "y": 940,
+    "wires": [
+      []
+    ]
+  }
+]
