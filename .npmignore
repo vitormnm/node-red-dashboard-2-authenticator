@@ -1,0 +1,7 @@
+test/
+AGENTS.md
+.gitignore
+.github/
+coverage/
+.nyc_output/
+*.log
