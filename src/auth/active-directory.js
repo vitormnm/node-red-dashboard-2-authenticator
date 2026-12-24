@@ -3,6 +3,21 @@
 const fs = require('node:fs')
 const { Client, escapeFilter } = require('ldapts')
 
+const AD_CONNECTION_ERROR_CODES = new Set([
+    'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH',
+    'ENOTFOUND', 'ETIMEDOUT', 'ERR_TLS_CERT_ALTNAME_INVALID', 'DEPTH_ZERO_SELF_SIGNED_CERT'
+])
+
+function isActiveDirectoryConnectionError(error, seen = new Set()) {
+    if (!error || (typeof error !== 'object' && typeof error !== 'function') || seen.has(error)) return false
+    seen.add(error)
+    if (AD_CONNECTION_ERROR_CODES.has(error.code)) return true
+    if (typeof error.message === 'string' && /connection timeout|socket error|eai_again|econn(?:refused|reset)?|ehostunreach|enetunreach|enotfound|etimedout|network is unreachable|timed out/i.test(error.message)) {
+        return true
+    }
+    return isActiveDirectoryConnectionError(error.cause, seen)
+}
+
 class ActiveDirectory {
     constructor(ClientClass = Client) {
         this.ClientClass = ClientClass
@@ -37,3 +52,4 @@ class ActiveDirectory {
 const authenticateAD = (config, username, password, ClientClass) =>
     new ActiveDirectory(ClientClass).authenticate(config, username, password)
 module.exports = { ActiveDirectory, authenticateAD }
+module.exports.isActiveDirectoryConnectionError = isActiveDirectoryConnectionError

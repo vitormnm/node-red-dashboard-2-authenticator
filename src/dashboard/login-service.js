@@ -6,7 +6,7 @@ const { createHash, createHmac, randomBytes, timingSafeEqual } = require('node:c
 const express = require('express')
 const { createStore } = require('../storage/account-store')
 const { createSharedStore } = require('../storage/shared-store')
-const { authenticateAD } = require('../auth/active-directory')
+const { authenticateAD, isActiveDirectoryConnectionError } = require('../auth/active-directory')
 const keycloak = require('../auth/keycloak')
 
 const services = new WeakMap()
@@ -349,7 +349,7 @@ class LoginService {
         const page = 'ff-login-page-' + base.id
         const group = 'ff-login-group-' + base.id
         const theme = Object.keys(config.themes)[0]
-        pages[page] = { id: page, type: 'ui-page', ui: base.id, name: 'Dashboard 2.0 Login', path: '/_login',
+        pages[page] = { id: page, type: 'ui-page', ui: base.id, name: 'Login', path: '/_login',
             theme, layout: 'grid', order: 9999, visible: false, disabled: false, breakpoints: [
                 { name: 'Mobile', px: 0, cols: 3 }, { name: 'Tablet', px: 576, cols: 6 }, { name: 'Desktop', px: 960, cols: 12 }
             ] }
@@ -365,8 +365,8 @@ class LoginService {
                 '" aria-label="Account" title="Account" /></teleport></template>' +
                 '<script>export default { data() { return { ready: false } }, ' +
                 'mounted() { this.ready = Boolean(document.getElementById(\'app-bar-actions\')) } }</script>' }, 0)
-        const { wysiwyg, ...meta } = config.meta
-        return { ...config, meta, pages, groups, widgets }
+        // FlowFuse includes layout editor metadata only after validating the socket edit key.
+        return { ...config, pages, groups, widgets }
     }
 
     function sameOrigin(headers) {
@@ -590,8 +590,12 @@ class LoginService {
                         const requested = profile.store.user(changingPassword ? user.username : req.body?.username)
                         let ad
                         let account
+                        let adConnectionFailed = false
                         if (!changingPassword && requested?.isAD) {
-                            try { ad = await authenticateAD(profile.ldap, requested.username, req.body?.password) } catch { ad = null }
+                            try { ad = await authenticateAD(profile.ldap, requested.username, req.body?.password) } catch (error) {
+                                ad = null
+                                adConnectionFailed = isActiveDirectoryConnectionError(error)
+                            }
                             account = ad && profile.store.user(requested.username) === requested ? requested : null
                         } else {
                             account = changingPassword
@@ -599,7 +603,8 @@ class LoginService {
                                 : await profile.store.authenticate(req.body?.username, req.body?.password)
                         }
                         if (!account) return res.status(401).json({
-                            error: changingPassword ? 'The current password is incorrect.' : 'Invalid username or password.'
+                            error: changingPassword ? 'The current password is incorrect.' :
+                                (adConnectionFailed ? 'Could not find the Active Directory server.' : 'Invalid username or password.')
                         })
                         if (profiles.get(profile.id) !== profile || matching(base).length !== 1) {
                             return res.status(409).json({ error: 'The configuration changed. Reload the page.' })

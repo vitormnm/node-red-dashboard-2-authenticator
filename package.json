@@ -1,6 +1,9 @@
 {
   "name": "@vitormnm/node-red-dashboard-2-authenticator",
   "version": "1.0.1",
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "index.js",
   "scripts": {
     "test": "node --test test/*.test.js"

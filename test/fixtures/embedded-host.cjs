@@ -13,8 +13,10 @@ const adminRoot = '/red/admin'
 const adminHash = process.env.NODE_RED_ADMIN_PASSWORD_HASH
 let login
 const settings = {
-    httpAdminRoot: adminRoot,
+    httpAdminRoot: adminRoot + '/',
     httpNodeRoot: '/',
+    uiHost: '127.0.0.1',
+    uiPort: Number(process.env.PORT || 8000),
     userDir,
     flowFile: 'flows.json',
     dashboard: { ioMiddleware: (socket, next) => login.ioMiddleware(socket, next) }

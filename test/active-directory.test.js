@@ -2,7 +2,7 @@
 
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { authenticateAD } = require('../active-directory')
+const { authenticateAD, isActiveDirectoryConnectionError } = require('../active-directory')
 const { createStore } = require('../store')
 
 test('AD authentication binds over LDAPS and reads direct group membership', async () => {
@@ -34,6 +34,17 @@ test('AD authentication binds over LDAPS and reads direct group membership', asy
     }
     await assert.rejects(authenticateAD(config, 'operator', 'wrong-password', RejectClient), /Invalid credentials/)
     assert.equal(calls.at(-1)[0], 'unbind')
+})
+
+test('AD connection failures are distinguishable from invalid credentials', () => {
+    assert.equal(isActiveDirectoryConnectionError({ code: 'ENOTFOUND' }), true)
+    assert.equal(isActiveDirectoryConnectionError({ code: 'ECONNREFUSED' }), true)
+    assert.equal(isActiveDirectoryConnectionError({ code: 'ETIMEDOUT' }), true)
+    assert.equal(isActiveDirectoryConnectionError(new Error('Connection timeout')), true)
+    assert.equal(isActiveDirectoryConnectionError(new Error('Socket error. Message type: BindRequest (0x60)\nconnect ECONNREFUSED')), true)
+    assert.equal(isActiveDirectoryConnectionError({ code: 'INVALID_CREDENTIALS' }), false)
+    assert.equal(isActiveDirectoryConnectionError(new Error('Invalid credentials')), false)
+    assert.equal(isActiveDirectoryConnectionError({ code: 'WRAPPED', cause: { code: 'ENETUNREACH' } }), true)
 })
 
 test('AD accounts round trip without stored passwords and cannot use local authentication', async () => {

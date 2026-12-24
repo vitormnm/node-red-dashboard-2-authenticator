@@ -225,7 +225,7 @@ for (const standalone of [false, true]) test(`Dashboard settings, isolated sessi
         }
     })
 
-    function connect(cookie, base = '/dashboard') {
+    function connect(cookie, base = '/dashboard', editKey) {
         const socket = new EventEmitter()
         const abort = new AbortController()
         socket.terminate = () => abort.abort()
@@ -235,7 +235,8 @@ for (const standalone of [false, true]) test(`Dashboard settings, isolated sessi
         let socketId
         let sid
         let pending = Promise.resolve()
-        const endpoint = base + '/socket.io/?EIO=4&transport=polling&clientId=test-client'
+        const endpoint = base + '/socket.io/?EIO=4&transport=polling&clientId=test-client' +
+            (editKey ? '&editKey=' + encodeURIComponent(editKey) : '')
         const exchange = (method, body, token = cookie) => request(endpoint + (sid ? '&sid=' + sid : ''), {
             method, body, signal: abort.signal, headers: { origin: url, ...(token ? { cookie: token } : {}) }
         })
@@ -299,6 +300,23 @@ for (const standalone of [false, true]) test(`Dashboard settings, isolated sessi
     assert.ok(editorHtml.includes('<option value="validator">Validator</option>'), logs)
     assert.ok(editorHtml.includes('<summary>Modes Info</summary>'), logs)
     assert.equal((await request('/dashboard/anonymous_route')).status, 200, logs)
+    const editResponse = await request(`/red/admin/dashboard/api/v1/${dashboard.id}/edit/${page.public}`, { method: 'PATCH' })
+    assert.equal(editResponse.status, 200)
+    const edit = await editResponse.json()
+    const editorClient = connect(undefined, '/dashboard', edit.editKey)
+    const invalidEditorClient = connect(undefined, '/dashboard', 'invalid-key')
+    const [editorConfig, invalidEditorConfig] = await Promise.all([editorClient.next('ui-config'), invalidEditorClient.next('ui-config')])
+    assert.equal(editorConfig[2].meta.wysiwyg.editKey, edit.editKey)
+    assert.equal(editorConfig[2].meta.wysiwyg.page, page.public)
+    assert.equal(invalidEditorConfig[2].meta.wysiwyg, undefined)
+    assert.equal(invalidEditorConfig[2].pages[page.admin], undefined)
+    const saveResponse = await request(`/red/admin/dashboard/api/v1/${dashboard.id}/flows`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ key: edit.editKey, page: page.public, changes: { groups: [publicGroup] } })
+    })
+    assert.equal(saveResponse.status, 201, await saveResponse.text() + '\n' + logs)
+    editorClient.socket.terminate()
+    invalidEditorClient.socket.terminate()
     assert.equal((await request('/dashboard-login')).headers.get('location'), login)
     assert.equal((await request('/dashboard/login')).headers.get('location'), login)
     assert.equal((await request(login)).status, 200)
@@ -668,5 +686,18 @@ for (const standalone of [false, true]) test(`Dashboard settings, isolated sessi
         const auth = await fetch(start.headers.get('location'), { redirect: 'manual' })
         const callback = await fetch(auth.headers.get('location'), { redirect: 'manual', headers: { cookie } })
         assert.equal(callback.status, 302, await callback.text())
+    })
+    await t.test('Layout editor saves a group change', async () => {
+        const start = await request(`/red/admin/dashboard/api/v1/${dashboard.id}/edit/${page.public}`, { method: 'PATCH' })
+        assert.equal(start.status, 200)
+        const { editKey } = await start.json()
+        const newWidth = Number(publicGroup.width) + 1
+        const save = await request(`/red/admin/dashboard/api/v1/${dashboard.id}/flows`, {
+            method: 'PATCH', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ key: editKey, page: page.public, changes: { groups: [{ ...publicGroup, width: newWidth }] } })
+        })
+        assert.equal(save.status, 200, await save.text() + '\n' + logs)
+        const savedFlows = await (await request('/red/admin/flows')).json()
+        assert.equal(savedFlows.find(node => node.id === publicGroup.id).width, newWidth)
     })
 })
